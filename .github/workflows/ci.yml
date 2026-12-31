@@ -1,0 +1,36 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @mad-booster/contracts
+      - run: npm run test -w @mad-booster/sync-engine
+      - run: npm run prisma:generate -w @mad-booster/api
+      - run: npm run typecheck
+      - run: npm run build
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Generate disposable integration settings
+        run: |
+          for name in LIVEKIT_API_KEY LIVEKIT_API_SECRET POSTGRES_PASSWORD; do
+            echo "$name=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          done
+      - run: docker compose -f infra/docker-compose.yml up -d --build
+      - run: npx playwright test

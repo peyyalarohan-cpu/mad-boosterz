@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomStatus {
+  CREATED
+  LIVE
+  PAUSED
+  CLOSED
+  EXPIRED
+}
+
+enum LatencyMode {
+  ULTRA_LOW
+  BALANCED
+  HIGH_STABILITY
+}
+
+enum DeviceRole {
+  HOST
+  LISTENER
+}
+
+model Room {
+  id                   String       @id @default(uuid()) @db.Uuid
+  roomCode             String       @unique
+  name                 String
+  hostId               String       @db.Uuid
+  status               RoomStatus   @default(CREATED)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  expiresAt            DateTime
+  broadcastStartedAt   DateTime?
+  masterVolume         Float        @default(1)
+  listenerLimit        Int          @default(50)
+  currentStreamId      String?
+  targetPlayoutDelayMs Int          @default(280)
+  latencyMode          LatencyMode  @default(BALANCED)
+  hostSessions         HostSession[]
+  devices              Device[]
+  calibrations         Calibration[]
+
+  @@index([expiresAt])
+}
+
+model HostSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  roomId        String    @db.Uuid
+  hostTokenHash String
+  createdAt     DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  room          Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, expiresAt])
+}
+
+model Device {
+  id                 String       @id @default(uuid()) @db.Uuid
+  roomId             String       @db.Uuid
+  clientDeviceId     String       @db.Uuid
+  displayName        String
+  role               DeviceRole  @default(LISTENER)
+  browser            String?
+  os                 String?
+  deviceCategory     String?
+  connectedAt        DateTime     @default(now())
+  lastSeenAt         DateTime     @default(now())
+  hostAssignedVolume Float        @default(1)
+  listenerVolume     Float        @default(1)
+  muted              Boolean      @default(false)
+  calibrationOffsetMs Float       @default(0)
+  room               Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  calibrations       Calibration[]
+
+  @@unique([roomId, clientDeviceId])
+  @@index([roomId, lastSeenAt])
+}
+
+model Calibration {
+  id                String   @id @default(uuid()) @db.Uuid
+  deviceId          String   @db.Uuid
+  roomId            String   @db.Uuid
+  automaticOffsetMs Float
+  manualOffsetMs    Float
+  effectiveOffsetMs Float
+  createdAt         DateTime @default(now())
+  device            Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  room              Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, deviceId, createdAt])
+}

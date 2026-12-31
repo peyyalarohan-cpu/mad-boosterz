@@ -1,0 +1,23 @@
+{
+  "name": "mad-booster",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @mad-booster/api & npm run dev -w @mad-booster/web",
+    "build": "npm run build -w @mad-booster/contracts && npm run build -w @mad-booster/sync-engine && npm run prisma:generate -w @mad-booster/api && npm run build -w @mad-booster/api && npm run build -w @mad-booster/web",
+    "test": "npm run test -w @mad-booster/sync-engine",
+    "typecheck": "npm run typecheck -ws --if-present",
+    "test:e2e": "playwright test",
+    "test:e2e:load": "playwright test --grep @10-listeners"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0"
+  }
+}
