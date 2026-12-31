@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 
 async function mockDisplayAudio(page: Page) {
   await page.addInitScript(() => {
@@ -24,6 +24,25 @@ async function mockDisplayAudio(page: Page) {
   });
 }
 
+// setOffline() leaves open WebSockets connected, and Socket.IO ignores the browser's offline event on localhost,
+// so an outage has to close the signaling socket and refuse new ones until the network is restored.
+async function controlSignaling(page: Page) {
+  let offline = false;
+  const open = new Set<{ client: WebSocketRoute; server: WebSocketRoute }>();
+  await page.routeWebSocket(/\/socket\.io\//, async (client) => {
+    if (offline) { await client.close(); return; }
+    open.add({ client, server: client.connectToServer() });
+  });
+  return {
+    async drop() {
+      offline = true;
+      for (const { client, server } of open) { await server.close(); await client.close(); }
+      open.clear();
+    },
+    restore() { offline = false; },
+  };
+}
+
 async function createHost(page: Page) {
   await mockDisplayAudio(page);
   await page.goto('/host');
@@ -36,21 +55,22 @@ async function createHost(page: Page) {
   return roomCode;
 }
 
-async function joinListener(browser: Browser, roomCode: string, index: number): Promise<{ context: BrowserContext; page: Page }> {
+async function joinListener(browser: Browser, roomCode: string, index: number): Promise<{ context: BrowserContext; page: Page; signaling: Awaited<ReturnType<typeof controlSignaling>> }> {
   const context = await browser.newContext();
   const page = await context.newPage();
+  const signaling = await controlSignaling(page);
   await page.goto(`/join/${roomCode}`);
   await page.getByLabel('Device Name').fill(`Listener ${index}`);
   await page.getByRole('button', { name: 'Join' }).click();
   await expect(page.getByRole('button', { name: 'Enable Speaker' })).toBeVisible();
   await page.getByRole('button', { name: 'Enable Speaker' }).click();
   await expect(page.getByText('SPEAKER READY')).toBeVisible();
-  return { context, page };
+  return { context, page, signaling };
 }
 
 test('1 Host + 5 listeners join, unlock audio, receive controls and survive a listener reconnect', async ({ page, browser }) => {
   const roomCode = await createHost(page);
-  const listeners: Array<{ context: BrowserContext; page: Page }> = [];
+  const listeners: Array<Awaited<ReturnType<typeof joinListener>>> = [];
   for (let i = 1; i <= 5; i += 1) listeners.push(await joinListener(browser, roomCode, i));
   await expect(page.getByText('5 / 50')).toBeVisible();
 
@@ -61,10 +81,11 @@ test('1 Host + 5 listeners join, unlock audio, receive controls and survive a li
   const first = listeners[0].page;
   await expect(first.getByText('● LIVE')).toBeVisible({ timeout: 30_000 });
 
-  await listeners[0].context.setOffline(true);
+  await listeners[0].signaling.drop();
   await expect(first.getByText(/RECONNECTING/)).toBeVisible();
-  await listeners[0].context.setOffline(false);
+  listeners[0].signaling.restore();
   await expect(first.getByText('SPEAKER READY')).toBeVisible({ timeout: 30_000 });
+  await expect(first.getByText('● LIVE')).toBeVisible({ timeout: 30_000 });
 
   for (const listener of listeners) await listener.context.close();
 });
