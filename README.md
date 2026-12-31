@@ -191,7 +191,7 @@ Bluetooth and mobile backgrounding are mandatory test cases.
 
 ## Hosting
 
-This repository is ready to deploy to infrastructure and a domain you control. It cannot be permanently hosted on an OpenAI/ChatGPT-owned domain from this chat. For production, point your own domain (for example `madbooster.example.com`) at your deployment and use a dedicated LiveKit/TURN endpoint as described above.
+There is no public demo yet. To host Mad Booster, deploy it to infrastructure and a domain you control. For production, point your own domain (for example `madbooster.example.com`) at your deployment and use a dedicated LiveKit/TURN endpoint as described above.
 
 ## License
 
