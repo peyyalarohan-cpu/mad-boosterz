@@ -47,6 +47,8 @@ export default function JoinRoomPage() {
   const socketRef = useRef<Socket | null>(null);
   const roomRef = useRef<Room | null>(null);
   const remoteTrackRef = useRef<RemoteAudioTrack | null>(null);
+  // Socket and LiveKit handlers are registered once, so they must read this ref instead of the speakerReady state.
+  const speakerReadyRef = useRef(false);
   const pipelineRef = useRef(new ListenerAudioPipeline());
   const clockRef = useRef(new ClockSynchronizer());
   const delayControllerRef = useRef(new SmoothedDelayController());
@@ -103,11 +105,11 @@ export default function JoinRoomPage() {
       await connectLiveKit(payload);
       startClockSync(payload.device.id);
       startStats(payload.device.id);
-      setStatus(payload.room.currentStreamId ? 'SYNCHRONIZING' : 'WAITING');
+      setStatus(playbackStatus(payload.room.currentStreamId ? 'SYNCHRONIZING' : 'WAITING'));
     });
-    socket.on('BROADCAST_STARTED', () => setStatus(speakerReady ? 'SYNCHRONIZING' : 'WAITING'));
+    socket.on('BROADCAST_STARTED', () => setStatus(playbackStatus(speakerReadyRef.current ? 'SYNCHRONIZING' : 'WAITING')));
     socket.on('BROADCAST_STOPPED', () => { setStatus('WAITING'); remoteTrackRef.current = null; pipelineRef.current.fadeOutAndDetach(); });
-    socket.on('SOURCE_LOST', () => { setStatus('WAITING'); pipelineRef.current.fadeOutAndDetach(); });
+    socket.on('SOURCE_LOST', () => { setStatus('WAITING'); remoteTrackRef.current = null; pipelineRef.current.fadeOutAndDetach(); });
     socket.on('SET_MASTER_VOLUME', ({ volume }: { volume: number }) => { setMasterVolume(volume); updateGain(volume, volumeRef.current.host, volumeRef.current.personal, volumeRef.current.muted); });
     socket.on('SET_DEVICE_VOLUME', ({ deviceId, volume }: { deviceId: string; volume: number }) => { if (deviceId === deviceIdRef.current) { setHostAssignedVolume(volume); updateGain(volumeRef.current.master, volume, volumeRef.current.personal, volumeRef.current.muted); } });
     socket.on('MUTE_DEVICE', ({ deviceId, muted: value }: { deviceId: string; muted: boolean }) => { if (deviceId === deviceIdRef.current) { setMuted(value); updateGain(volumeRef.current.master, volumeRef.current.host, volumeRef.current.personal, value); } });
@@ -121,7 +123,7 @@ export default function JoinRoomPage() {
       socketRef.current?.emit('CALIBRATION_REPORT', { roomCode, deviceId: deviceIdRef.current, automaticOffsetMs, manualOffsetMs, effectiveOffsetMs: manualOffsetMs });
     });
     socket.on('HOST_DISCONNECTED', () => setStatus('RECONNECTING'));
-    socket.on('HOST_RECONNECTED', () => setStatus(remoteTrackRef.current ? 'SYNCHRONIZING' : 'WAITING'));
+    socket.on('HOST_RECONNECTED', () => setStatus(playbackStatus(remoteTrackRef.current ? 'SYNCHRONIZING' : 'WAITING')));
     socket.on('REMOVE_DEVICE', ({ deviceId, reason }: { deviceId: string; reason?: string }) => { if (deviceId === deviceIdRef.current) { setError(reason ?? 'Removed by Host.'); setStatus('ERROR'); cleanup(); } });
     socket.on('ROOM_CLOSED', ({ reason }: { reason: string }) => { setError(reason); setStatus('ERROR'); cleanup(); });
     socket.on('CLOCK_PONG', (payload: { nonce: string; clientSendMs: number; serverReceiveMs: number; serverSendMs: number }) => {
@@ -130,17 +132,23 @@ export default function JoinRoomPage() {
     });
   }
 
+  // Audio can attach before the matching socket event arrives, so never downgrade a playing listener.
+  function playbackStatus(fallback: 'SYNCHRONIZING' | 'WAITING') {
+    return speakerReadyRef.current && remoteTrackRef.current ? 'LIVE' : fallback;
+  }
+
   async function connectLiveKit(payload: JoinedPayload) {
     roomRef.current?.disconnect();
+    remoteTrackRef.current = null;
     const room = new Room({ adaptiveStream: false, dynacast: false });
     roomRef.current = room;
     room.on(RoomEvent.TrackSubscribed, (track) => {
       if (track.kind !== Track.Kind.Audio) return;
       remoteTrackRef.current = track as RemoteAudioTrack;
-      if (speakerReady) attachRemoteTrack(track as RemoteAudioTrack);
+      if (speakerReadyRef.current) attachRemoteTrack(track as RemoteAudioTrack);
     });
     room.on(RoomEvent.Reconnecting, () => setStatus('RECONNECTING'));
-    room.on(RoomEvent.Reconnected, () => setStatus('SYNCHRONIZING'));
+    room.on(RoomEvent.Reconnected, () => setStatus(playbackStatus('SYNCHRONIZING')));
     room.on(RoomEvent.Disconnected, () => setStatus('RECONNECTING'));
     await room.connect(process.env.NEXT_PUBLIC_LIVEKIT_URL ?? 'ws://localhost:7880', payload.livekitToken, { autoSubscribe: true });
   }
@@ -149,6 +157,7 @@ export default function JoinRoomPage() {
     if (!joined) return;
     await pipelineRef.current.unlock();
     setAudioContextState(pipelineRef.current.context?.state ?? 'unknown');
+    speakerReadyRef.current = true;
     setSpeakerReady(true);
     socketRef.current?.emit('AUDIO_UNLOCKED', { roomCode, deviceId: joined.device.id });
     updateGain(masterVolume, hostAssignedVolume, personalVolume, muted);
@@ -161,8 +170,9 @@ export default function JoinRoomPage() {
 
   function attachRemoteTrack(track: RemoteAudioTrack) {
     pipelineRef.current.attach(track.mediaStreamTrack);
-    updateGain(masterVolume, hostAssignedVolume, personalVolume, muted);
-    recalcDelay(targetDelayMs, manualOffsetMs);
+    const volume = volumeRef.current;
+    updateGain(volume.master, volume.host, volume.personal, volume.muted);
+    recalcDelay(targetDelayRef.current, manualOffsetRef.current);
     setStatus('LIVE');
   }
 
