@@ -149,7 +149,8 @@ export default function JoinRoomPage() {
     });
     room.on(RoomEvent.Reconnecting, () => setStatus('RECONNECTING'));
     room.on(RoomEvent.Reconnected, () => setStatus(playbackStatus('SYNCHRONIZING')));
-    room.on(RoomEvent.Disconnected, () => setStatus('RECONNECTING'));
+    // Rejoining replaces the room, so ignore the old one closing.
+    room.on(RoomEvent.Disconnected, () => { if (roomRef.current === room) setStatus('RECONNECTING'); });
     await room.connect(process.env.NEXT_PUBLIC_LIVEKIT_URL ?? 'ws://localhost:7880', payload.livekitToken, { autoSubscribe: true });
   }
 
