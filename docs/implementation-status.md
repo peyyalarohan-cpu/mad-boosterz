@@ -17,12 +17,7 @@ Status: scaffold implemented.
 - LiveKit
 - Docker/Nginx configs
 
-Validation in this execution environment:
-
-- sync engine TypeScript build: PASS
-- sync-engine unit tests: 8/8 PASS
-- full npm dependency installation: BLOCKED by npm-registry/network timeout in the execution environment
-- therefore full Next.js/API dependency-backed build is intentionally not reported as passing here
+Validation: the CI workflow type-checks and builds every workspace, runs the sync-engine unit tests, and runs the Playwright suite against the Docker stack. See the Actions tab for current results.
 
 ## Phases 3–12 — functional implementation
 Code paths are present for room lifecycle, Host capture, WebRTC publish/subscribe, listener Web Audio playback, volume controls, diagnostics, clock sync, target delay, manual calibration, source loss, and reconnection states.
@@ -30,7 +25,7 @@ Code paths are present for room lifecycle, Host capture, WebRTC publish/subscrib
 They require the Docker/LiveKit environment plus real-browser testing before being called production-validated.
 
 ## Phase 13 — cross-device testing
-Test plan supplied; requires physical devices and is not executable inside this coding container.
+Test plan written; not yet run. It requires physical devices.
 
 ## Phase 14 — 50-listener load testing
 LiveKit CLI load-test script supplied; requires a running LiveKit deployment and an external load-generator host.
